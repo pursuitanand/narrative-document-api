@@ -1,0 +1,27 @@
+# =====================================================================================
+# "postgres" profile - the target database for real environments.
+#
+# The same Flyway migrations in db/migration run here unchanged; only the seed data from
+# the local profile is absent. Credentials come from the environment, never from source.
+#
+#   docker run --name nds-postgres -e POSTGRES_DB=nds -e POSTGRES_USER=nds \
+#              -e POSTGRES_PASSWORD=nds -p 5432:5432 -d postgres:14
+#   mvn spring-boot:run -Dspring-boot.run.profiles=postgres
+# =====================================================================================
+spring:
+  datasource:
+    url: ${NDS_DB_URL:jdbc:postgresql://localhost:5432/nds}
+    driver-class-name: org.postgresql.Driver
+    username: ${NDS_DB_USER:nds}
+    password: ${NDS_DB_PASSWORD:nds}
+    hikari:
+      pool-name: nds-pool
+      maximum-pool-size: 20
+      connection-timeout: 10000
+
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQL10Dialect
+    show-sql: false
+
+  flyway:
+    locations: classpath:db/migration

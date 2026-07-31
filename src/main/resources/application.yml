@@ -1,0 +1,101 @@
+# =====================================================================================
+# Narrative Document Service - base configuration
+#
+# The default active profile is "local": a file-backed H2 database that needs nothing
+# installed. Run against PostgreSQL with:
+#     mvn spring-boot:run -Dspring-boot.run.profiles=postgres
+# =====================================================================================
+spring:
+  profiles:
+    active: local
+
+  application:
+    name: narrative-document-service
+
+  jpa:
+    # Flyway is the single authority on schema. Hibernate never generates or alters DDL,
+    # in any environment, so local and production schemas cannot diverge.
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 25
+          # Bind LocalDateTime through the JDBC 4.2 setObject path rather than via the
+          # deprecated java.sql.Timestamp conversion.
+          time_zone: UTC
+        order_inserts: true
+        order_updates: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  jackson:
+    default-property-inclusion: non_null
+
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+server:
+  port: 8080
+  error:
+    # Error bodies are produced solely by GlobalExceptionHandler, so the container's own
+    # error attributes never leak stack traces or internal messages to clients.
+    include-stacktrace: never
+    include-message: never
+
+# Caller identity is resolved from this header until a real security stack is introduced.
+# Centralised here so that swapping to an authenticated principal is a one-line change.
+nds:
+  security:
+    user-header: X-User-Id
+    default-user: SYSTEM
+  narrative:
+    # Guard rail against a client posting an unbounded payload into the audit trail.
+    max-payload-bytes: 1048576
+  prefill:
+    # Root address that each document type's configured serviceName is resolved against.
+    # Intentionally unset: with no gateway configured, a pre-fill request fails with a message
+    # naming the missing configuration instead of producing connection errors that look like an
+    # outage. Documents can still be created by supplying the payload explicitly.
+    # base-url: http://localhost:9090/prefill
+    connect-timeout-millis: 2000
+    read-timeout-millis: 5000
+
+# OpenAPI 3 description and the Swagger UI that renders it.
+#   spec : http://localhost:8080/v3/api-docs
+#   UI   : http://localhost:8080/swagger-ui.html
+#
+# Both are enabled in every profile on purpose: the description is generated from the controllers, so an
+# environment that serves the API but hides its contract is an environment where nobody can tell what it
+# accepts. Restrict access at the gateway rather than by disabling the endpoint, which would make the
+# deployed artifact differ from the one that was tested.
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    # Operations by path and tags by name. The default is hash order, which reshuffles the whole page
+    # whenever a method is added and makes two builds of the same API look different.
+    operations-sorter: alpha
+    tags-sorter: alpha
+    # Collapsed on arrival. Fully expanded, three controllers of endpoints is a page nobody scans.
+    doc-expansion: none
+    display-request-duration: true
+    # "Try it out" active without an extra click; this API is read-mostly and safe to explore.
+    try-it-out-enabled: true
+  # Restricts scanning to this service's own controllers, so a framework or starter that contributes an
+  # endpoint cannot quietly add it to the published contract.
+  packages-to-scan: com.company.documents.controller
+  writer-with-order-by-keys: true
+
+logging:
+  level:
+    root: INFO
+    com.company.documents: DEBUG

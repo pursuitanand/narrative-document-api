@@ -1,0 +1,288 @@
+###############################################################################
+# Narrative Document Service - worked examples
+#
+# Run the service first:
+#     mvn spring-boot:run
+#
+# Then execute these requests top to bottom. They form one coherent story: a
+# Family Plan is drafted incomplete, fails sign-off, is completed, verified,
+# withdrawn and recovered - exercising metadata, storage, validation, the
+# lifecycle and the audit trail in order.
+#
+# Works with the IntelliJ HTTP client and the VS Code REST Client extension.
+# The X-User-Id header is the acting user recorded in the audit trail
+# (configurable via nds.security.user-header).
+#
+# Browse the database directly at http://localhost:8080/h2-console
+#     JDBC URL: jdbc:h2:file:./data/ndsdb    user: nds    password: (blank)
+###############################################################################
+
+@host = http://localhost:8080
+@user = dr.smith
+
+### 1. List document types available for authoring
+# Three are seeded by the local profile. Retired types are hidden unless asked for.
+GET {{host}}/api/document-metadata
+X-User-Id: {{user}}
+
+### 2. Filter the picker by category
+GET {{host}}/api/document-metadata?category=Family&templateType=NARRATIVE
+X-User-Id: {{user}}
+
+### 3. Read one configuration by business key
+# This is the legacy FAMILYPLANFRE XML config, expressed as JSON.
+GET {{host}}/api/document-metadata/FAMILYPLANFRE
+X-User-Id: {{user}}
+
+### 4. Register a new document type
+# The MAX_LENGTH rule applies on every save; the REQUIRED rule is verifyOnly,
+# so it only bites at sign-off.
+POST {{host}}/api/document-metadata
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "documentType": "CAREPLAN",
+  "displayName": "Care Plan",
+  "category": "Clinical",
+  "templateType": "NARRATIVE",
+  "hasFooter": true,
+  "displayOnly": false,
+  "storageTarget": "clinical_documents",
+  "validationRules": [
+    { "fieldPath": "/goal", "ruleType": "REQUIRED", "message": "A goal is required before sign-off", "verifyOnly": true },
+    { "fieldPath": "/goal", "ruleType": "MAX_LENGTH", "value": "500" }
+  ]
+}
+
+### 5. Re-registering the same key is refused
+# Retired types must be restored, not re-created: documents reference them by name.
+POST {{host}}/api/document-metadata
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "documentType": "CAREPLAN",
+  "displayName": "Duplicate",
+  "category": "Clinical",
+  "templateType": "NARRATIVE",
+  "storageTarget": "clinical_documents"
+}
+
+### 6. Create a narrative document with an incomplete body
+# Accepted: the REQUIRED rule on /sections/0/body is verifyOnly.
+# Copy the "id" from the response into @docId below.
+POST {{host}}/api/documents
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "documentType": "FAMILYPLANFRE",
+  "patientId": "P-1001",
+  "payload": {
+    "sections": [ { "title": "Plan", "body": "" } ],
+    "reviewDate": "2026-08-01"
+  },
+  "comments": "initial draft"
+}
+
+@docId = paste-the-id-from-request-6-here
+
+### 7. Read it back
+GET {{host}}/api/documents/{{docId}}
+X-User-Id: {{user}}
+
+### 8. Sign-off is refused while the body is empty
+# The verifyOnly REQUIRED rule applies here and nowhere else.
+POST {{host}}/api/documents/{{docId}}/verify
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{ "expectedVersion": 0, "comments": "attempting sign-off" }
+
+### 9. Save a draft with the body completed
+# expectedVersion is optional on a draft save: it is one author's working copy.
+POST {{host}}/api/documents/{{docId}}/draft
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "payload": {
+    "sections": [ { "title": "Plan", "body": "Family plan discussed with patient." } ],
+    "reviewDate": "2026-08-01"
+  },
+  "comments": "added body"
+}
+
+### 10. Re-send identical content: a no-op
+# The revision does not advance and no audit entry is written, so an editor
+# autosaving on a timer cannot bury the real edits in noise.
+POST {{host}}/api/documents/{{docId}}/draft
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "payload": {
+    "sections": [ { "title": "Plan", "body": "Family plan discussed with patient." } ],
+    "reviewDate": "2026-08-01"
+  }
+}
+
+### 11. A stale expectedVersion is refused
+# This is the lost update the service will not perform.
+PUT {{host}}/api/documents/{{docId}}
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "payload": { "sections": [ { "title": "Plan", "body": "overwriting blindly" } ] },
+  "expectedVersion": 0
+}
+
+### 12. Committed update with the current revision
+# Set expectedVersion to the "version" returned by request 9.
+PUT {{host}}/api/documents/{{docId}}
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "payload": {
+    "sections": [ { "title": "Plan", "body": "Family plan discussed and agreed with patient and partner." } ],
+    "reviewDate": "2026-09-15"
+  },
+  "expectedVersion": 1,
+  "comments": "clarified after review"
+}
+
+### 13. Verify - now succeeds and locks the document
+# Carries no content: sign-off attests to what is already stored.
+POST {{host}}/api/documents/{{docId}}/verify
+Content-Type: application/json
+X-User-Id: dr.jones
+
+{ "expectedVersion": 2, "comments": "reviewed and signed" }
+
+### 14. A verified document is immutable
+PUT {{host}}/api/documents/{{docId}}
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "payload": { "sections": [ { "title": "Plan", "body": "tampering" } ] },
+  "expectedVersion": 3
+}
+
+### 15. Full history - a timeline, without content snapshots
+GET {{host}}/api/documents/{{docId}}/history
+X-User-Id: {{user}}
+
+### 16. The document as it was when created
+GET {{host}}/api/documents/{{docId}}/versions/0
+X-User-Id: {{user}}
+
+### 17. Compare two revisions field by field
+# Differences are reported as JSON pointers at the deepest point that changed.
+GET {{host}}/api/documents/{{docId}}/diff?from=0&to=3
+X-User-Id: {{user}}
+
+### 18. Search by patient - payload-free summaries
+GET {{host}}/api/documents?patientId=P-1001
+X-User-Id: {{user}}
+
+### 19. Search by author and status
+GET {{host}}/api/documents?createdBy=dr.smith&status=VERIFIED&page=0&size=10
+X-User-Id: {{user}}
+
+### 20. An unfiltered search is refused
+# "Every clinical document in the system" is not a query this API answers.
+GET {{host}}/api/documents?page=0
+X-User-Id: {{user}}
+
+### 21. Soft delete, with a reason for the audit trail
+DELETE {{host}}/api/documents/{{docId}}?comments=superseded%20by%20revised%20plan
+X-User-Id: {{user}}
+
+### 22. The document is now invisible...
+GET {{host}}/api/documents/{{docId}}
+X-User-Id: {{user}}
+
+### 23. ...but its history, including the deletion, remains
+# Which is exactly what an investigation into a deletion needs.
+GET {{host}}/api/documents/{{docId}}/history
+X-User-Id: {{user}}
+
+### 24. Restore - returns to DRAFT with sign-off cleared
+# A prior attestation is never inherited across a deletion.
+POST {{host}}/api/documents/{{docId}}/restore
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{ "comments": "deleted in error" }
+
+### 25. A display-only type cannot be authored against
+POST {{host}}/api/documents
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "documentType": "DISCHARGESUMMARYRO",
+  "patientId": "P-1001",
+  "payload": { "note": "should be refused" }
+}
+
+### 26. An incoherent rule is refused when the configuration is written
+# Not when a clinician later tries to save a document against it.
+POST {{host}}/api/document-metadata
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "documentType": "BADRULE",
+  "displayName": "Broken rules",
+  "category": "Clinical",
+  "templateType": "NARRATIVE",
+  "storageTarget": "clinical_documents",
+  "validationRules": [
+    { "fieldPath": "/x", "ruleType": "PATTERN", "value": "[unclosed" },
+    { "fieldPath": "no-leading-slash", "ruleType": "MAX_LENGTH", "value": "not-a-number" }
+  ]
+}
+
+### 27. Retire a document type (soft delete only)
+# Use the "id" returned by request 4.
+DELETE {{host}}/api/document-metadata/4
+X-User-Id: {{user}}
+
+### 28. A retired type is still readable, but active is false
+GET {{host}}/api/document-metadata/CAREPLAN
+X-User-Id: {{user}}
+
+### 29. New documents cannot be authored against a retired type
+POST {{host}}/api/documents
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "documentType": "CAREPLAN",
+  "patientId": "P-1002",
+  "payload": { "goal": "should be refused" }
+}
+
+### 30. Restore the type to service
+POST {{host}}/api/document-metadata/4/restore
+X-User-Id: {{user}}
+
+### 31. Pre-fill: fails clearly when no gateway is configured
+# Set nds.prefill.base-url to enable it. Failing loudly is deliberate - a blank
+# document where a clinician expected populated content is the failure mode
+# least likely to be noticed.
+POST {{host}}/api/documents
+Content-Type: application/json
+X-User-Id: {{user}}
+
+{
+  "documentType": "FAMILYPLANFRE",
+  "patientId": "P-1003",
+  "usePreFill": true,
+  "preFillParameters": { "pFamilyPlanEvent": "44821" }
+}

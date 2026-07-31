@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>2.7.8</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.company</groupId>
+    <artifactId>narrative-document-api</artifactId>
+    <version>1.0-SNAPSHOT</version>
+    <name>Narrative Document Service</name>
+    <description>Document metadata and narrative document management platform</description>
+
+    <properties>
+        <java.version>8</java.version>
+        <maven.compiler.source>8</maven.compiler.source>
+        <maven.compiler.target>8</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <!--
+            The managed stack (Spring Boot 2.7.8) predates JDK 21. Sources still target Java 8
+            bytecode, but the only JVM available on this machine is JDK 21, so three managed
+            versions are bumped to the last patch release of their own line that understands a
+            JDK 21 host:
+              - spring-framework : CGLIB/ASM support for newer class file versions
+              - byte-buddy       : Hibernate 5.6 proxy generation on a JDK 21 VM
+              - lombok           : annotation processing on a JDK 21 javac
+            None of these change the API surface. On a real JRE 8 the originally managed versions
+            behave identically and these three overrides can simply be deleted.
+        -->
+        <spring-framework.version>5.3.39</spring-framework.version>
+        <byte-buddy.version>1.14.19</byte-buddy.version>
+        <lombok.version>1.18.36</lombok.version>
+
+        <!--
+            springdoc-openapi 1.x is the line that targets Spring Boot 2.x / javax.servlet and still
+            compiles against Java 8. The 2.x line requires Spring Boot 3 and jakarta.*, so it cannot be
+            used here; 1.7.0 is the final release of the 1.x line.
+        -->
+        <springdoc.version>1.7.0</springdoc.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!--
+            OpenAPI 3 description generated from the controllers themselves, plus the Swagger UI that
+            renders it. Bundled with the application rather than published as a static file so the
+            contract cannot drift from the code that serves it.
+        -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-ui</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+
+        <!-- Local development / test database: file-backed H2, no installation required. -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- Target database for real environments, activated via the "postgres" profile. -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <!--
+                            Writes META-INF/build-info.properties, from which OpenApiConfig reads the version
+                            reported by the API description. Without it the published version would be a literal
+                            in Java that nobody remembers to bump alongside the pom.
+                        -->
+                        <goals>
+                            <goal>build-info</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

@@ -1,0 +1,37 @@
+# =====================================================================================
+# "local" profile - file-backed H2. Nothing to install, and data survives a restart
+# because the database lives in ./data/ndsdb.mv.db rather than in memory.
+#
+# Browse the data at http://localhost:8080/h2-console
+#   JDBC URL : jdbc:h2:file:./data/ndsdb
+#   User     : nds        (no password)
+# =====================================================================================
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/ndsdb;DB_CLOSE_DELAY=-1;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: nds
+    password: ""
+    hikari:
+      pool-name: nds-local-pool
+      maximum-pool-size: 10
+
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    show-sql: false
+
+  flyway:
+    # Seed data is additive to the schema migrations and exists only here.
+    locations: classpath:db/migration,classpath:db/seed
+
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+logging:
+  level:
+    org.flywaydb: INFO
+    # Uncomment to inspect generated SQL while developing.
+    # org.hibernate.SQL: DEBUG
+    # org.hibernate.type.descriptor.sql.BasicBinder: TRACE
